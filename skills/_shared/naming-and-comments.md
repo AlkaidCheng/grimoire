@@ -46,3 +46,48 @@ Comment only what the code cannot say; every comment can rot into a lie.
 - **Why, not what**: "Retry with backoff because the upstream service rate-limits aggressively" is useful; "Increment counter" is noise.
 - **Delete commented-out code**: version control keeps it.
 - **TODOs carry context**: `TODO(username): Remove after migration to v2 API (tracked in PROJ-1234)`. Orphan TODOs with no owner or ticket are clutter.
+
+### Writing comments and docstrings
+
+A comment or docstring is read cold. Its reader is new to the code and often sees the text outside its file, in a tooltip, a diff or a generated reference page. The reader usually reads it once, from the top. Every rule below serves that reader. Each sentence has to make sense the first time it is read, with only the sentences before it.
+
+- **One idea per sentence.** A sentence states one fact, one step or one rule. A reader takes in one new idea at a time. A sentence that carries three leaves the reader to untangle them. Split "X, which Y, so Z" and "X: Y; Z" into separate sentences.
+- **Complete sentences in plain grammar.** Prose is written in complete sentences, with the subject and the verb in their usual order. Compression saves words and costs understanding. Avoid the usual devices: an appositive that adds a second fact, a chain of relative clauses, a stack of nouns used as one modifier, and a phrase with its verb left out. Structured fields keep their conventional short form, such as an entry under a NumPy `Raises` heading or a Doxygen `@return` line.
+- **Every reference resolves on the first read.** A word such as "it" or "this" may refer to the sentence just before it. A reference may not wait for a later sentence or fit two antecedents. It may not point at context the text does not contain, such as "here" or "the case above" in a docstring read in a tooltip. Name the input, the caller or the state instead.
+- **Define a term before relying on it.** A word that the code gives a meaning of its own needs one sentence that says what it is. That sentence comes before the first one that relies on the word.
+- **Summary first, explanation after.** The summary line says what the code does. When it assumes knowledge the reader may lack, the paragraph after it supplies that knowledge. That paragraph defines the terms first. Then it states the behavior that callers rely on, in the order it happens, such as what is retried and what is kept after a failure. Steps that no caller can observe stay out of the docstring. Where a maintainer needs them, a comment next to the code explains them. Do not make the summary denser to avoid writing that paragraph.
+- **Let the shape follow the content.** Conditions, alternatives and parts go in a list, one item per line. The sentence that introduces the list says whether any one item is enough or all of them must hold. Steps go in the order they happen.
+- **Short means fewer facts, not denser sentences.** Cut a fact the reader does not need. Keep the words that make each remaining fact readable.
+
+The test: read the text once, in order. If a sentence states two facts, rewrite it. If a word can only be understood from a later sentence, from outside the text, or in two ways, rewrite it too.
+
+Before, one sentence carries the whole behavior, and "here" points at context the reader does not have:
+
+```text
+Flush the pending writes in batches of at most max_batch, oldest first, each
+retried with doubling backoff until the deadline, after which the rest stay
+queued for the next call; here a refused batch is resent whole, and a closed
+connection or an expired token raises at once.
+```
+
+After, the summary is short, the term is defined first, the behavior follows in order, and the list says that either condition is enough:
+
+```text
+Send the pending writes to the server.
+
+A pending write is a change that the client has accepted and the server has
+not yet confirmed. The client keeps its pending writes in a queue, oldest
+first.
+
+The function sends the queue in batches of at most max_batch writes. When
+the server refuses a batch, the function waits and sends the whole batch
+again. The wait doubles after each attempt. The function keeps trying until
+the deadline passes. When the deadline passes, every write that the server
+has not confirmed stays in the queue for the next call.
+
+The function raises an error at once, without another attempt, when either
+of these conditions holds:
+
+- the connection is closed;
+- the access token has expired.
+```
