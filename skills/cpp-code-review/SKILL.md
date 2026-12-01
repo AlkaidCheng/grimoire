@@ -90,6 +90,7 @@ Metrics calculate_metrics(std::span<const double> values,
 ```
 
 - `@brief` one-line summary; extended description after a blank line.
+- Write the description in plain sentences, one idea each. When the brief assumes context, the description defines its terms, then states the behavior callers rely on ([`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md#writing-comments-and-docstrings)).
 - Every parameter gets `@param`, every return `@return`, every thrown exception `@throws`.
 - `@note` for thread-safety, performance characteristics, or caveats; `@code`/`@endcode` for examples when the interface isn't self-explanatory.
 - Classes: document purpose above the declaration; non-obvious member functions individually.
@@ -169,7 +170,7 @@ private:
 
 ### 9. Comments
 
-The shared comments doctrine (comment only what the code cannot say; *why* not *what*; delete commented-out code; TODOs with owner and ticket) is in [`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md). C++ adds:
+The shared comments doctrine (comment only what the code cannot say; *why* not *what*; delete commented-out code; TODOs with owner and ticket; one idea per sentence in plain, complete sentences) is in [`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md). C++ adds:
 
 - **`//` for implementation comments, `/** */` or `///` for Doxygen**: don't mix.
 - **Explain template trickery**: what a `requires` clause enforces or why a `static_assert` exists is almost always worth a line.

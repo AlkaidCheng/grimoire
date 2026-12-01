@@ -76,6 +76,7 @@ def calculate_metrics(
 **Rules:**
 
 - One-line summary on the same line as the opening `"""`, ending with a period; blank line between summary and any extended description.
+- Write the description in plain sentences, one idea each. When the summary assumes context, the description defines its terms, then states the behavior callers rely on ([`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md#writing-comments-and-docstrings)).
 - Document parameters, returns, and raised exceptions; add `Examples` when behavior is not obvious from the signature.
 - Class docstring under the class definition; document `__init__` parameters there or in `__init__`; pick one, stay consistent within a project.
 
@@ -107,7 +108,7 @@ Optimize hot loops, large data, and the critical path; never at readability's ex
 
 ## 8. Readability & Comments
 
-The shared clarity-and-comments doctrine (short single-purpose functions, early returns, named intermediates in place of explanatory comments; comments say *why* not *what*, no commented-out code, TODOs with owner and ticket) is in [`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md). Python adds:
+The shared clarity-and-comments doctrine (short single-purpose functions, early returns, named intermediates in place of explanatory comments; comments say *why* not *what*, no commented-out code, TODOs with owner and ticket, one idea per sentence in plain, complete sentences) is in [`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md). Python adds:
 
 - **Comprehensions only when simpler than the loop**: a 3-line comprehension with nested conditions loses to the loop.
 - **Complexity tripwires**: ruff's mccabe rule (`C901`) and pylint's `too-many-branches` flag functions whose cyclomatic complexity has outgrown one function; the three measures and their reduction moves are in the shared doctrine.
