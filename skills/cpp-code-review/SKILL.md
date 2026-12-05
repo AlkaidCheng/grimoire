@@ -95,6 +95,7 @@ Metrics calculate_metrics(std::span<const double> values,
 - `@note` for thread-safety, performance characteristics, or caveats; `@code`/`@endcode` for examples when the interface isn't self-explanatory.
 - Classes: document purpose above the declaration; non-obvious member functions individually.
 - Headers: file-level `@file`/`@brief` comment at the top.
+- Point to a related entity with `@see` (or `\sa`), and to a documentation page with `\ref`, instead of repeating its description ([`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md#writing-comments-and-docstrings)). Where a declaration must show another's full text, such as an overload, `@copydoc` copies it when the documentation is built.
 
 ### 4. Variable & Function Naming
 

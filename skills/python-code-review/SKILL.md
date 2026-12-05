@@ -79,6 +79,7 @@ def calculate_metrics(
 - Write the description in plain sentences, one idea each. When the summary assumes context, the description defines its terms, then states the behavior callers rely on ([`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md#writing-comments-and-docstrings)).
 - Document parameters, returns, and raised exceptions; add `Examples` when behavior is not obvious from the signature.
 - Class docstring under the class definition; document `__init__` parameters there or in `__init__`; pick one, stay consistent within a project.
+- Point to related objects in a `See Also` section, one per line as `name : short description`, instead of repeating their docstrings ([`../_shared/naming-and-comments.md`](../_shared/naming-and-comments.md#writing-comments-and-docstrings)). To point to a documentation page, write the sentence in `Notes` with a footnote such as `[1]_`, and give the page's URL in a `References` section.
 
 ## 5. Design Principles
 
