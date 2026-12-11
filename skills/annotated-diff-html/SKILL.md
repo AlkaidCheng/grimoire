@@ -9,7 +9,7 @@ Turn a `git diff` into a rich, self-contained HTML review page: one file, inline
 
 ## The tool
 
-`scripts/gen_diff_html.py` (bundled with this skill) is a single Python file with no dependencies beyond `git` and Python 3.9+. Run it from the **repository root** (it shells out to `git` in the current directory):
+`scripts/gen_diff_html.py` (bundled with this skill) is a single Python file with no dependencies beyond `git` and Python 3.10 or later (3.10.12+ or 3.11.4+ in those series, the first with the `tarfile` extraction filters). Run it from the **repository root** (it shells out to `git` in the current directory):
 
 ```
 python <this-skill>/scripts/gen_diff_html.py REVIEW.json   # render one review page
@@ -35,13 +35,17 @@ A small JSON file drives each page. Every key is optional:
 | `notes` | inline callouts (see below) | none |
 | `editor` | editor scheme for the clickable line links: `vscode` / `vscode-insiders` / `cursor` / `windsurf` / `zed` / `idea` / `pycharm` / `sublime`, or `none` to omit | `vscode` |
 | `editor_url` | custom deep-link template with `{path}`/`{line}`/`{col}` placeholders, overriding `editor` | none |
-| `repo_root` | absolute dir the diff paths resolve against for the links | git toplevel |
+| `repo_root` | absolute dir the diff paths resolve against for the links | the snapshot of `head` when `head` is given, else the git toplevel |
 
 The diff is taken as `base...head` (three-dot / merge-base) when `head` is a ref, so it matches the host's PR view even after the base branch advances, or `base` vs the working tree when `head` is omitted. `scripts/REVIEW.example.json` is a ready-to-edit template.
 
 ## Clickable line numbers
 
-Each new-side line number deep-links to the file at that line in the configured editor; Alt-clicking a code line does the same. Removed lines carry no link. The default `vscode://` handoff works when the page is **viewed in a standalone browser** (Chrome / Safari / Firefox), where the OS can route the URI to VS Code; editor webviews commonly block custom protocols. Set `editor` to `cursor` (etc.) for a different scheme, provide an `editor_url` template for another editor, or use `none` to omit the links.
+Each new-side line number deep-links to the file at that line in the configured editor; Alt-clicking a code line does the same. Removed lines carry no link.
+
+A link opens the file as it is on the new side of the diff. A working-tree diff links into the checkout. With a `head`, the checkout may hold another branch or uncommitted edits, so the generator writes a **snapshot**: a read-only copy of the files the diff changes, as they are at `head`, in `heads/<commit>/` beside the config (the first 12 hex digits of the commit). A snapshot is written once and then used as it is, never rewritten or deleted, so each page of a stack of PRs links into its own head. An explicit `repo_root` replaces the snapshot. If a snapshot of the same commit was written for another `base` or `files` list, the files it lacks are named on stderr; remove the folder to write it again.
+
+The default `vscode://` handoff works when the page is **viewed in a standalone browser** (Chrome / Safari / Firefox), where the OS can route the URI to VS Code; editor webviews commonly block custom protocols. Set `editor` to `cursor` (etc.) for a different scheme, provide an `editor_url` template for another editor, or use `none` to omit the links.
 
 ## Inline notes: annotate intent, not mechanics
 
@@ -51,6 +55,7 @@ Each new-side line number deep-links to the file at that line in the configured 
 
 - Use the **active coding agent's repository-local diff directory** (`.codex/diffs/`, `.claude/diffs/`, or whatever the running agent owns). Never put one agent's review artifacts in another agent's directory merely because that directory already exists.
 - Copy `scripts/REVIEW.example.json` into that directory and name it for the change. Omitting `output` makes the renderer place the HTML beside the config automatically.
+- With a `head`, the generator also writes the snapshots that the line links open into `heads/` there. Nothing removes them; delete a snapshot by hand once no page links into it.
 - **Name each page by its change number**: `pr<NNN>_<slug>.html` for a GitHub PR, `mr<NNN>_<slug>.html` for a GitLab MR. The tool auto-rebuilds `<agent-dir>/diffs/index.html`: a table of every `pr`/`mr` page ordered by number, with titles pulled from each page. For a not-yet-opened PR/MR, use the next number and rename if the assigned number differs.
 - **Keep each `REVIEW.json` next to the page it produced**, named to match (`pr<NNN>_<slug>.json` produces `pr<NNN>_<slug>.html`). The index scans only `*.html`, so JSON inputs do not affect it.
 

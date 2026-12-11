@@ -30,13 +30,23 @@ REVIEW.json keys (all optional):
     editor_url  custom deep-link template with {path}/{line}/{col} placeholders,
                 overriding `editor` (e.g. "myeditor://{path}:{line}")  (default: none)
     repo_root   absolute directory the diff paths resolve against for the deep-links
-                                                           (default: git toplevel)
+                (default: the snapshot of `head` when `head` is given, else git toplevel)
 
 A new-side line number (added or context line) is a deep link that opens that file
 at the exact line in the configured editor; Alt-clicking a code line does the same.
 Custom protocols work in standalone browsers, where the OS can route the URI to the
 editor. Editor webviews commonly block them. Removed lines carry no link because the
 line is absent from the new side of the diff.
+
+A link has to open the file as it is on the new side of the diff. For a diff of the
+working tree, that is the checkout itself. When ``head`` is given, the checkout may
+hold other versions of the files: another branch, or uncommitted edits. The
+generator then writes a snapshot and links into it. A snapshot is a read-only copy
+of the files that the diff changes, as they are at ``head``. It lives in
+``heads/<commit>/`` beside REVIEW.json, named by the first 12 hex digits of the
+commit. The generator writes a snapshot once and uses an existing one as it is. It
+never rewrites or deletes one. An explicit ``repo_root`` takes the place of the
+snapshot.
 
 When ``output`` is omitted, the page is written beside REVIEW.json with the same
 basename. Place the config in the directory of whichever coding agent is active
@@ -53,11 +63,14 @@ from __future__ import annotations
 
 import difflib
 import html
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
 from typing import Callable, TypeAlias
 from urllib.parse import quote
 
@@ -89,35 +102,150 @@ _EDITOR_TEMPLATES = {
 }
 
 
-def _make_editor_linker(
-    editor: str | None, editor_url: str | None, repo_root: str
-) -> EditorLinker | None:
-    """Build a ``(path, line) -> editor deep-link`` function, or ``None`` to omit links.
+# Snapshots of the files at ``head`` that the line links open (see the module
+# docstring). The folder sits beside REVIEW.json and holds one subfolder per commit.
+_SNAPSHOTS_DIR_NAME = "heads"
+_SNAPSHOT_NAME_LENGTH = 12
+_SNAPSHOT_FILE_MODE = 0o444
 
-    The deep-link opens the file at the line in the configured editor when the page
-    is viewed in a standalone browser. A custom ``editor_url`` template wins;
-    otherwise ``editor`` selects a known scheme (an unknown name falls back to VS
-    Code with a warning), and the values "none"/"off"/"" disable the links.
+
+def _editor_template(editor: str | None, editor_url: str | None) -> str | None:
+    """Return the deep-link template of the configured editor, or ``None`` to omit links.
+
+    A custom ``editor_url`` template wins. Otherwise ``editor`` selects a known
+    scheme: an unknown name falls back to VS Code with a warning, and the values
+    "none"/"off"/"" disable the links.
     """
     if editor_url:
-        template = editor_url
-    elif not editor or str(editor).lower() in ("none", "off", "false", ""):
+        return editor_url
+    if not editor or str(editor).lower() in ("none", "off", "false", ""):
         return None
-    else:
-        template = _EDITOR_TEMPLATES.get(str(editor).lower())
-        if template is None:
-            print(
-                f"warning: unknown editor {editor!r}; using vscode. Known: "
-                f"{', '.join(sorted(_EDITOR_TEMPLATES))} (or set editor_url).",
-                file=sys.stderr,
-            )
-            template = _EDITOR_TEMPLATES["vscode"]
+    template = _EDITOR_TEMPLATES.get(str(editor).lower())
+    if template is None:
+        print(
+            f"warning: unknown editor {editor!r}; using vscode. Known: "
+            f"{', '.join(sorted(_EDITOR_TEMPLATES))} (or set editor_url).",
+            file=sys.stderr,
+        )
+        template = _EDITOR_TEMPLATES["vscode"]
+    return template
+
+
+def _make_editor_linker(template: str, repo_root: str) -> EditorLinker:
+    """Build a ``(path, line) -> editor deep-link`` function from ``template``.
+
+    The deep-link opens the file ``path``, relative to ``repo_root``, at the line in
+    the configured editor when the page is viewed in a standalone browser.
+    """
 
     def link(path: str, line: int | str) -> str:
         encoded_path = quote(os.path.join(repo_root, path), safe="/")
         return template.format(path=encoded_path, line=line, col=1)
 
     return link
+
+
+def _changed_paths(diff_range: str, files_filter: list[str]) -> list[str]:
+    """Return the paths that the diff of ``diff_range`` changes, except deleted files."""
+    names = _run(
+        ["git", "diff", "--name-only", "--diff-filter=d", "-z", diff_range]
+        + ["--", *files_filter]
+    )
+    return [name for name in names.split("\0") if name]
+
+
+def _snapshot_member(member: tarfile.TarInfo, dest_path: str) -> tarfile.TarInfo | None:
+    """Pass an archive member through the ``data`` extraction filter of ``tarfile``.
+
+    The filter refuses a link that points outside the snapshot. Such a member is left
+    out, and the rest of the snapshot is still written.
+    """
+    try:
+        return tarfile.data_filter(member, dest_path)
+    except tarfile.FilterError:
+        return None
+
+
+def write_snapshot(
+    snapshots_dir: str, head: str, paths: list[str], toplevel: str
+) -> str | None:
+    """Write ``paths`` as they are at ``head`` into a read-only snapshot.
+
+    The snapshot is the subfolder of ``snapshots_dir`` named by the first hex digits
+    of the commit that ``head`` names. An existing snapshot is used as it is, and
+    the paths it lacks are reported. A new one is extracted into a staging folder,
+    which is then renamed into place. A snapshot folder therefore always holds every
+    file it was written with, and none is ever rewritten or deleted.
+
+    Parameters
+    ----------
+    snapshots_dir : str
+        Folder that holds the snapshots, one per commit.
+    head : str
+        Git ref of the new side of the diff.
+    paths : list[str]
+        Paths of the files to copy, relative to the repository root.
+    toplevel : str
+        Root directory of the repository.
+
+    Returns
+    -------
+    str or None
+        The snapshot folder, or ``None`` when ``head`` names no commit.
+    """
+    commit = _run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"]
+    ).strip()
+    if not commit:
+        return None
+    snapshot_name = commit[:_SNAPSHOT_NAME_LENGTH]
+    snapshot_dir = os.path.join(snapshots_dir, snapshot_name)
+    if os.path.isdir(snapshot_dir):
+        missing = [
+            path
+            for path in paths
+            if not os.path.lexists(os.path.join(snapshot_dir, path))
+        ]
+        if missing:
+            print(
+                f"WARNING snapshot {snapshot_dir} was written for another diff and "
+                "lacks these files; their line links open nothing until the folder "
+                "is removed and written again:",
+                file=sys.stderr,
+            )
+            for path in missing:
+                print("  -", path, file=sys.stderr)
+        return snapshot_dir
+
+    os.makedirs(snapshots_dir, exist_ok=True)
+    staging_dir = tempfile.mkdtemp(prefix=f".{snapshot_name}.", dir=snapshots_dir)
+    if paths:
+        # git archive reads the paths relative to its working directory. With
+        # --literal-pathspecs it reads a name such as "a[1].py" as that name only,
+        # not as a pattern.
+        archive = subprocess.run(
+            ["git", "--literal-pathspecs", "archive", "--format=tar", commit]
+            + ["--", *paths],
+            capture_output=True,
+            check=True,
+            cwd=toplevel,
+        ).stdout
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            tar.extractall(staging_dir, filter=_snapshot_member)
+    for parent_dir, _, file_names in os.walk(staging_dir):
+        for file_name in file_names:
+            file_path = os.path.join(parent_dir, file_name)
+            if not os.path.islink(file_path):
+                os.chmod(file_path, _SNAPSHOT_FILE_MODE)
+    try:
+        os.rename(staging_dir, snapshot_dir)
+    except OSError:
+        # A concurrent run renamed its snapshot of this commit into place first.
+        # This run's staging folder stays where it is.
+        if not os.path.isdir(snapshot_dir):
+            raise
+    print(f"wrote {snapshot_dir} ({len(paths)} files at {head})")
+    return snapshot_dir
 
 
 _CSS = """
@@ -624,17 +752,27 @@ def main() -> int:
     default_output = os.path.splitext(config_path)[0] + ".html"
     out_path = config.get("output") or default_output
 
-    repo_root = (
-        config.get("repo_root") or _run(["git", "rev-parse", "--show-toplevel"]).strip()
-    )
-    linker = _make_editor_linker(
-        config.get("editor", "vscode"), config.get("editor_url"), repo_root
-    )
-
     # Three-dot (merge-base) when head is a ref, so the diff matches the GitHub PR
     # view even after the base branch advances past the fork point; plain base vs
     # the working tree when head is omitted.
-    diff_cmd = ["git", "diff", f"{base}...{head}" if head else base]
+    diff_range = f"{base}...{head}" if head else base
+
+    template = _editor_template(
+        config.get("editor", "vscode"), config.get("editor_url")
+    )
+    linker: EditorLinker | None = None
+    if template is not None:
+        toplevel = _run(["git", "rev-parse", "--show-toplevel"]).strip()
+        repo_root = config.get("repo_root")
+        if not repo_root and head:
+            snapshots_dir = os.path.join(
+                os.path.dirname(os.path.abspath(config_path)), _SNAPSHOTS_DIR_NAME
+            )
+            changed_paths = _changed_paths(diff_range, files_filter)
+            repo_root = write_snapshot(snapshots_dir, head, changed_paths, toplevel)
+        linker = _make_editor_linker(template, repo_root or toplevel)
+
+    diff_cmd = ["git", "diff", diff_range]
     stat_cmd = [*diff_cmd, "--stat"]
     if files_filter:
         diff_cmd += ["--", *files_filter]
