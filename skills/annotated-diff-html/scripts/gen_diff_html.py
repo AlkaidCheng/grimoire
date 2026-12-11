@@ -287,6 +287,48 @@ def _run(args: list[str]) -> str:
     return result.stdout
 
 
+# How git writes the path of a file header line. It appends a tab when the path holds a
+# space: https://github.com/git/git/blob/v2.50.1/diff.c#L1520. It quotes a path that
+# holds a control character, a double quote, a backslash or a non-ASCII byte, in C
+# style: one of the escapes below, else three octal digits per byte
+# (cq_lookup in https://github.com/git/git/blob/v2.50.1/quote.c#L222).
+_QUOTED_PATH_ESCAPE_PATTERN = re.compile(rb"\\([0-7]{3}|.)")
+_QUOTED_PATH_ESCAPES = {
+    b"a": b"\a",
+    b"b": b"\b",
+    b"t": b"\t",
+    b"n": b"\n",
+    b"v": b"\v",
+    b"f": b"\f",
+    b"r": b"\r",
+    b'"': b'"',
+    b"\\": b"\\",
+}
+
+
+def _unescape_path_byte(match: re.Match[bytes]) -> bytes:
+    """Return the byte that one escape of a quoted path stands for."""
+    escape = match.group(1)
+    if len(escape) == 3:
+        return bytes([int(escape, 8)])
+    return _QUOTED_PATH_ESCAPES.get(escape, escape)
+
+
+def _header_path(label: str) -> str:
+    """Return the path that the label of a ``+++`` line of a diff names.
+
+    The label is the text after ``+++ ``, such as ``b/src/module.py``. git appends a
+    tab to a label that holds a space, and it quotes a label that holds an unusual
+    character, as in ``"b/sp\\303\\251cial.py"``. The ``b/`` prefix is removed.
+    """
+    label = label.removesuffix("\t")
+    if len(label) >= 2 and label.startswith('"') and label.endswith('"'):
+        quoted = label[1:-1].encode()
+        raw = _QUOTED_PATH_ESCAPE_PATTERN.sub(_unescape_path_byte, quoted)
+        label = raw.decode(errors="replace")
+    return label.removeprefix("b/")
+
+
 def parse(diff_text: str) -> list[DiffFile]:
     """Parse ``git diff`` output into per-file lists of typed diff rows."""
     files: list[DiffFile] = []
@@ -296,8 +338,7 @@ def parse(diff_text: str) -> list[DiffFile]:
         if line.startswith("diff --git"):
             rows = None
         elif line.startswith("+++ "):
-            path = line[4:]
-            path = path[2:] if path.startswith("b/") else path
+            path = _header_path(line[4:])
             rows = []
             files.append((path, rows))
         elif line.startswith("@@") and rows is not None:
