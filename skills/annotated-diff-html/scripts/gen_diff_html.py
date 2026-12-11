@@ -442,43 +442,53 @@ def _unescape_path_byte(match: re.Match[bytes]) -> bytes:
     return _QUOTED_PATH_ESCAPES.get(escape, escape)
 
 
-def _header_path(label: str) -> str:
-    """Return the path that the label of a ``+++`` line of a diff names.
+def _header_path(label: str, prefix: str) -> str:
+    """Return the path that the label of a ``---`` or ``+++`` line of a diff names.
 
-    The label is the text after ``+++ ``, such as ``b/src/module.py``. git appends a
-    tab to a label that holds a space, and it quotes a label that holds an unusual
-    character, as in ``"b/sp\\303\\251cial.py"``. The ``b/`` prefix is removed.
+    The label is the text after ``--- `` or ``+++ ``, such as ``b/src/module.py``.
+    git appends a tab to a label that holds a space, and it quotes a label that holds
+    an unusual character, as in ``"b/sp\\303\\251cial.py"``. The ``prefix`` of the
+    side, ``a/`` or ``b/``, is removed.
     """
     label = label.removesuffix("\t")
     if len(label) >= 2 and label.startswith('"') and label.endswith('"'):
         quoted = label[1:-1].encode()
         raw = _QUOTED_PATH_ESCAPE_PATTERN.sub(_unescape_path_byte, quoted)
         label = raw.decode(errors="replace")
-    return label.removeprefix("b/")
+    return label.removeprefix(prefix)
 
 
 def parse(diff_text: str) -> list[DiffFile]:
-    """Parse ``git diff`` output into per-file lists of typed diff rows."""
+    """Parse ``git diff`` output into per-file lists of typed diff rows.
+
+    The diff of each file starts with a ``diff --git`` line. Its header follows, up
+    to its first hunk, and only there do the ``---`` and ``+++`` lines name the old
+    and new paths. Inside a hunk every line is a row, including a removed line whose
+    text starts with ``--`` and an added line whose text starts with ``++``. A
+    deleted file is named by its old path.
+    """
     files: list[DiffFile] = []
     rows: list[DiffRow] | None = None
+    in_header = False
+    old_path = ""
     old_no = new_no = 0
     for line in diff_text.splitlines():
         if line.startswith("diff --git"):
             rows = None
-        elif line.startswith("+++ "):
-            path = _header_path(line[4:])
+            in_header = True
+        elif in_header and line.startswith("--- "):
+            old_path = _header_path(line[4:], "a/")
+        elif in_header and line.startswith("+++ "):
+            new_path = _header_path(line[4:], "b/")
             rows = []
-            files.append((path, rows))
+            files.append((old_path if new_path == "/dev/null" else new_path, rows))
         elif line.startswith("@@") and rows is not None:
+            in_header = False
             match = re.search(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
             if match:
                 old_no, new_no = int(match.group(1)), int(match.group(2))
             rows.append(("hunk", "", "", line))
-        elif (
-            rows is not None
-            and line[:1] in ("+", "-", " ")
-            and not line.startswith(("+++", "---"))
-        ):
+        elif not in_header and rows is not None and line[:1] in ("+", "-", " "):
             mark = line[0]
             if mark == "+":
                 rows.append(("add", "", new_no, line[1:]))
