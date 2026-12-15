@@ -1,12 +1,12 @@
 # Human-facing artifacts: no process leak, no personal info
 
-The canonical rule for **everything a human reads**: the PR text artifacts (branch name, commit messages, PR title, PR description), committed source (code, comments, docstrings, tests, config, docs), and handoff documents. Referenced by `code-delivery` (the text artifacts it authors), `code-polishing` (the committed source it cleans), and `session-handoff` (the handoff doc); each applies it to its own surface. Three hard rules, checked every time.
+The canonical rule for **everything a human reads**: the PR text artifacts (branch name, commit messages, PR title, PR description), committed source (code, comments, docstrings, tests, config, docs), handoff documents, and the slides and speaker notes of a presentation. Referenced by `code-delivery` (the text artifacts it authors), `code-polishing` (the committed source it cleans), `session-handoff` (the handoff doc), and `presentation-slides` (the slides and notes); each applies it to its own surface. Three hard rules, checked every time.
 
 Write as the engineer who owns the change, for the engineer who will review it: someone with **no knowledge of how the change was produced**. They never saw a conversation, a prompt, a skill, or any tool; only the repository.
 
 ## Rule 1: never leak the production process
 
-No committed file, commit message, branch name, PR title, PR description, or handoff doc may reference:
+No committed file, commit message, branch name, PR title, PR description, handoff doc, slide, or speaker note may reference:
 
 - **Internal tooling, skills, or process names**: e.g. `python-code-review`, `cpp-code-review`, `code-delivery`, "the polishing skill", "the review pass", "per the skill". A reviewer cannot resolve these names; they read as noise and expose the text as machine-generated.
 - **Internal decomposition labels**: "Band A", "Phase 2", "Round 3", "the cleanup pass", "step 1 of the refactor". These leak most often because they read like natural section headers, yet a reviewer has no plan to map them onto. A PR named by its *position in your plan* ("Band A: docs cleanup") must be reworded to the *change itself* ("Remove stale docs and dead code").
@@ -28,13 +28,13 @@ The good version conveys the same plan (follow-up style work is out of scope) wi
 
 ## Rule 2: never expose personal, sensitive, or device information
 
-No committed file (source, **test**, config, docs), commit message, branch name, PR title, PR description, or handoff doc may contain:
+No committed file (source, **test**, config, docs), commit message, branch name, PR title, PR description, handoff doc, slide, or speaker note may contain:
 
 - **Personal identifiers**: the developer's real name, username, handle, or email, or any value derived from them. A test path like `/envs/<username>`, a home directory like `/Users/jdoe/...`, or an env value carrying a username all leak identity.
 - **Device / environment specifics**: absolute machine paths, usernames embedded in paths, hostnames, IP addresses, the developer's specific machine or hardware configuration (CPU model, filesystem, exact specs), or other host details. Keep performance notes generic ("the local dev machine", "the target node"); a benchmark printing host details at *runtime* is fine, baking them into prose is not.
 - **Secrets**: tokens, API keys, passwords, credentials.
 
-Use neutral placeholders instead: `/opt/env`, `/path/to/project`, `/data`, `example.com`, `$HOME`, a generic `user`. This applies to **test fixtures and example configs** as much as to prose: a string in a unit test ships to everyone who clones the repo. Deliberate, maintainer-approved attribution (a `LICENSE` copyright holder, a `pyproject` author field the maintainer chose) is exempt; when unsure whether a value is approved, ask before publishing.
+Use neutral placeholders instead: `/opt/env`, `/path/to/project`, `/data`, `example.com`, `$HOME`, a generic `user`. This applies to **test fixtures and example configs** as much as to prose: a string in a unit test ships to everyone who clones the repo. Deliberate, maintainer-approved attribution (a `LICENSE` copyright holder, a `pyproject` author field the maintainer chose) is exempt, and so are the names of the authors, the presenter and the people credited in a presentation; when unsure whether a value is approved, ask before publishing.
 
 **Hardware *identity* vs measurement *parameter*.** Scrub what identifies the machine or author: CPU model/brand, hostname, username, home-directory paths. Do **not** scrub a quantity a stated claim depends on: a thread/core count, row count, byte size, or iteration count that makes a number or ratio interpretable. A comment like "8 vs 64 threads ~6x slower" becomes meaningless if the counts are replaced with "the full thread count". Test: would deleting the value make a quantitative claim unverifiable? Then it is a parameter; keep it. The hardware that *produced* a number is identity; the number's *parameters* are not.
 
@@ -47,5 +47,6 @@ Every artifact is written in printable ASCII. Non-ASCII typography survives roun
 - **No em-dash or en-dash.** This is a rule about sentence construction, not about find-and-replace: a `--` or a spaced hyphen standing in for an em-dash breaks it just as surely. Restructure instead. A parenthetical pair becomes commas or parentheses; a dash introducing an elaboration, a consequence, or a definition becomes a colon, a semicolon, or a second sentence. A hyphen keeps only its ordinary jobs: compound modifiers (`read-only`), numeric ranges (`1-3`), and literal code or data (CLI flags such as `--strict`, YAML `---` markers, table separator rows, diff headers).
 - **Other characters**: arrows become `->` in code and a word ("to", "then", "becomes") in prose; write `...` for an ellipsis, `x` for a multiplication sign, `<=` and `>=` for the comparison glyphs, and the word "section" for a section sign. Curly quotes and non-breaking spaces become their ASCII equivalents.
 - **In source files**, a non-ASCII character that is genuinely data (a test fixture asserting on Unicode input, a regex matching a real em-dash in third-party text) stays, but written as an escape (`\u2014`) so the file itself remains ASCII.
+- **On slides**, the symbols that the content needs (Greek letters, subscripts, units) are written as they are, and an em-dash may be used sparingly where it reads naturally.
 
 Check with `LC_ALL=C grep -nP '[^\x00-\x7F]'` over changed files, then re-read the prose for double hyphens doing a dash's job, which no character-class check will catch.
