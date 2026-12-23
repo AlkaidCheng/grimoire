@@ -13,7 +13,7 @@ A personal collection of reusable artifacts for working with large language mode
 
 ## How the skills relate
 
-Two layers. A **standard** governs how code is written: `software-design` for structure (decomposition, coupling, abstraction), `python-code-review` / `cpp-code-review` for language (style, types, idioms), and `code-safety` for operations that cannot be undone or that take a path, name or command from data, applied while you author. A **pipeline** then readies existing code to ship: clean up, review, package. `session-handoff` stands apart.
+Two layers. A **standard** governs how code is written: `software-design` for structure (decomposition, coupling, abstraction), `python-code-review` / `cpp-code-review` for language (style, types, idioms), and `code-safety` for operations that cannot be undone or that take a path, name or command from data, applied while you author. A **pipeline** then readies existing code to ship: clean up, review, package. `session-handoff` and `presentation-slides` stand apart.
 
 ![grimoire skills: a standards layer (software-design for structure, python-code-review / cpp-code-review for language) applied while writing, above a pipeline (code-polishing, then the language review pass, then code-delivery to a PR); session-handoff is standalone.](docs/assets/skills-workflow.svg)
 
@@ -23,8 +23,9 @@ Two layers. A **standard** governs how code is written: `software-design` for st
 - **`code-polishing`**: content cleanup; strip iteration artifacts, AI-flavored wording, dead code, stale docs, naming drift. First pipeline pass.
 - **`code-delivery`**: packages and ships whatever change exists (commit/PR text and git on the coding-agent surface, or inline/zip on the chat surface). Last pipeline pass; owns the commit/PR conventions the others defer to.
 - **`session-handoff`**: standalone; a cold-start handoff document when context runs low or a session ends. Not part of the code pipeline.
+- **`presentation-slides`**: standalone; a guide to making and revising slides: the types of slides and what each is for, how they connect, wording, figures and color, with a section for research talks.
 
-Which one fires: "is this the right abstraction" / "reduce complexity" calls for `software-design`; writing or reviewing Python/C++ calls for the language review; any operation that cannot be undone, or that takes a path, name or command from data, calls for `code-safety`; "clean this up" calls for `code-polishing`; "fix this" / "open a PR" calls for `code-delivery`.
+Which one fires: "is this the right abstraction" / "reduce complexity" calls for `software-design`; writing or reviewing Python/C++ calls for the language review; any operation that cannot be undone, or that takes a path, name or command from data, calls for `code-safety`; "clean this up" calls for `code-polishing`; "fix this" / "open a PR" calls for `code-delivery`; "make slides on this" / "this slide is unclear" calls for `presentation-slides`.
 
 ## Using an artifact
 
